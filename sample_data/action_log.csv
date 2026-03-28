@@ -1,0 +1,3 @@
+log_id,timestamp_utc,action_id,client_account_login,status,message
+L00001,2026-03-28 14:22:18 UTC,A00001,1000001,SUCCESS,Order filled
+L00002,2026-03-28 14:22:16 UTC,A00003,1000003,FAILED,Not enough money

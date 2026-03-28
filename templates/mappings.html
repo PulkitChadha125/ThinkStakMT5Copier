@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Ticket mappings — TradeTwin{% endblock %}
+{% block content %}
+<h1>Ticket mappings</h1>
+<p class="muted">Master ticket → client account → client ticket (after successful OPEN)</p>
+{% if not rows %}
+  <p class="muted">No mappings yet.</p>
+{% else %}
+<div class="table-wrap">
+<table class="data-table">
+  <thead>
+    <tr>
+      <th>Created (UTC)</th>
+      <th>Master ticket</th>
+      <th>Client account</th>
+      <th>Client ticket</th>
+      <th>Symbol</th>
+      <th>Side</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for r in rows %}
+    <tr>
+      <td class="nowrap">{{ r.created_at_utc | e }}</td>
+      <td class="mono"><a href="{{ url_for('page_master_ticket', master_ticket=r.master_ticket) }}">{{ r.master_ticket | e }}</a></td>
+      <td class="mono">{{ r.client_account_login | e }}</td>
+      <td class="mono">{{ r.client_ticket | e }}</td>
+      <td>{{ r.symbol | e }}</td>
+      <td>{{ r.position_type | e }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}TradeTwin Copier{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <nav class="nav">
+    <a href="{{ url_for('dashboard') }}" class="brand">TradeTwin Copier</a>
+    <a href="{{ url_for('dashboard') }}">Dashboard</a>
+    <a href="{{ url_for('page_trades') }}">Master trades</a>
+    <a href="{{ url_for('page_actions') }}">Actions</a>
+    <a href="{{ url_for('page_mappings') }}">Mappings</a>
+    <a href="{{ url_for('page_clients') }}">Clients</a>
+  </nav>
+  <main class="main">
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

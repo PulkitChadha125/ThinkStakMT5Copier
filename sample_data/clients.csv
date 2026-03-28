@@ -1,0 +1,4 @@
+client_account_login,client_name,is_active,symbol_suffix,lot_multiplier
+1000001,Follower Alpha,1,,1
+1000002,Follower Beta,1,,1
+1000003,Follower Gamma,1,,1

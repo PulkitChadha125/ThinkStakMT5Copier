@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui %}
+{% block title %}Master trades — TradeTwin{% endblock %}
+{% block content %}
+<h1>Master trade events</h1>
+<p class="muted">Newest first · Click ticket for follower detail</p>
+{% if not rows %}
+  <p class="muted">No master events in <code>data/trades_master.csv</code> yet.</p>
+{% else %}
+<div class="table-wrap">
+<table class="data-table">
+  <thead>
+    <tr>
+      <th>Received (UTC)</th>
+      <th>Action</th>
+      <th>Master ticket</th>
+      <th>Symbol</th>
+      <th>Pos</th>
+      <th>Volume</th>
+      <th>Account</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for r in rows %}
+    <tr>
+      <td class="nowrap">{{ r.received_at_utc | e }}</td>
+      <td><span class="pill pill-type">{{ ui.trade_event_label(r.event, r.position_type) }}</span></td>
+      <td class="mono"><a href="{{ url_for('page_master_ticket', master_ticket=r.master_ticket) }}">{{ r.master_ticket | e }}</a></td>
+      <td>{{ r.symbol | e }}</td>
+      <td>{{ r.position_type | e }}</td>
+      <td>{{ r.volume | e }}</td>
+      <td class="mono">{{ r.master_account_login | e }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

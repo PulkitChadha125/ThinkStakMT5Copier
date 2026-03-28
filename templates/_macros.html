@@ -1,0 +1,14 @@
+{# Master event column: show Buy/Sell for OPEN, Buy close/Sell close for CLOSE (by position_type). #}
+{% macro trade_event_label(event, position_type) -%}
+{% set ev = (event|string)|trim|upper %}
+{% set pos = (position_type|string)|trim|upper %}
+{% if ev == 'OPEN' %}
+{%- if pos == 'BUY' -%}Buy{%- elif pos == 'SELL' -%}Sell{%- else -%}{{ event | e }}{%- endif -%}
+{% elif ev == 'CLOSE' %}
+{%- if pos == 'BUY' -%}Buy close{%- elif pos == 'SELL' -%}Sell close{%- else -%}{{ event | e }}{%- endif -%}
+{% elif ev == 'MODIFY' %}
+{%- if pos == 'BUY' -%}Buy modify{%- elif pos == 'SELL' -%}Sell modify{%- else -%}{{ event | e }}{%- endif -%}
+{% else %}
+{{ event | e }}
+{% endif %}
+{%- endmacro %}

@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Clients — TradeTwin{% endblock %}
+{% block content %}
+<h1>Registered clients</h1>
+<p class="muted">Only <strong>active</strong> clients receive OPEN broadcasts. MODIFY/CLOSE use ticket map.</p>
+
+<h2>Register a client</h2>
+<form method="post" action="{{ url_for('clients_register') }}" class="form-grid">
+  <label>Account login <input name="client_account_login" required placeholder="123456"></label>
+  <label>Name <input name="client_name" placeholder="Follower 1"></label>
+  <label>Symbol suffix <input name="symbol_suffix" placeholder=".m or empty"></label>
+  <label>Lot multiplier <input name="lot_multiplier" value="1" placeholder="1"></label>
+  <button type="submit">Register</button>
+</form>
+
+{% if message %}
+<p class="flash">{{ message | e }}</p>
+{% endif %}
+
+<h2>All clients</h2>
+{% if not clients %}
+  <p class="muted">No clients in <code>data/clients.csv</code>.</p>
+{% else %}
+<div class="table-wrap">
+<table class="data-table">
+  <thead>
+    <tr>
+      <th>Login</th>
+      <th>Name</th>
+      <th>Active</th>
+      <th>Suffix</th>
+      <th>Lot ×</th>
+      <th></th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for c in clients %}
+    {% set act = c.is_active|string|trim|lower %}
+    <tr>
+      <td>{{ c.client_account_login | e }}</td>
+      <td>{{ c.client_name | e }}</td>
+      <td>{% if act == '1' or act == 'true' or act == 'yes' %}<span class="badge ok">Yes</span>{% else %}<span class="badge bad">No</span>{% endif %}</td>
+      <td>{{ c.symbol_suffix | e }}</td>
+      <td>{{ c.lot_multiplier | e }}</td>
+      <td>
+        <form method="post" action="{{ url_for('clients_toggle') }}" style="display:inline">
+          <input type="hidden" name="client_account_login" value="{{ c.client_account_login | e }}">
+          {% if act == '1' or act == 'true' or act == 'yes' %}
+          <input type="hidden" name="is_active" value="0">
+          <button type="submit" class="btn-sm">Deactivate</button>
+          {% else %}
+          <input type="hidden" name="is_active" value="1">
+          <button type="submit" class="btn-sm btn-primary">Activate</button>
+          {% endif %}
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

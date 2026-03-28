@@ -1,0 +1,3 @@
+client_account_login,client_name,is_active,symbol_suffix,lot_multiplier
+111,A,1,,1
+222,B,1,,1

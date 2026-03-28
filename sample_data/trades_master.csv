@@ -1,0 +1,2 @@
+event_id,received_at_utc,event,master_account_login,master_account_name,master_server,master_ticket,symbol,position_type,volume,open_price,sl,tp,magic,comment
+E00001,2026-03-28 14:22:08 UTC,OPEN,279302258,Prop Master FTMO,ICMarketsSC-Demo,1876187145,BTCUSD,BUY,0.01,88432.45,0.0,0.0,0,CopierTest
