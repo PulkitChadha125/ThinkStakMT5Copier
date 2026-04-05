@@ -126,7 +126,15 @@ def dashboard():
     storage.init_csv_files_if_missing()
     stats = services.dashboard_stats()
     message = request.args.get("msg")
-    return render_template("dashboard.html", stats=stats, message=message)
+    recent_master = services.get_recent_master_events(10)
+    recent_actions = services.get_recent_actions(10)
+    return render_template(
+        "dashboard.html",
+        stats=stats,
+        message=message,
+        recent_master=recent_master,
+        recent_actions=recent_actions,
+    )
 
 
 @app.post("/data/clear-logs")
@@ -153,8 +161,28 @@ def clear_logs():
 @app.get("/trades")
 def page_trades():
     storage.init_csv_files_if_missing()
-    rows = services.get_master_events_newest_first()
-    return render_template("trades.html", rows=rows)
+    all_rows = services.get_master_events_newest_first()
+    symbol = (request.args.get("symbol") or "").strip()
+    event_type = (request.args.get("event_type") or "").strip()
+    master_ticket = (request.args.get("master_ticket") or "").strip()
+    search_q = (request.args.get("q") or "").strip()
+    rows = services.filter_master_events_for_ui(
+        all_rows,
+        symbol=symbol,
+        event_type=event_type,
+        master_ticket=master_ticket,
+        search=search_q,
+    )
+    action_summaries = services.action_summary_by_master_ticket()
+    return render_template(
+        "trades.html",
+        rows=rows,
+        filter_symbol=symbol,
+        filter_event_type=event_type,
+        filter_master_ticket=master_ticket,
+        filter_q=search_q,
+        action_summaries=action_summaries,
+    )
 
 
 @app.get("/actions")
@@ -172,8 +200,22 @@ def page_actions():
     elif raw == "failed":
         filt = "FAILED"
         filter_status = "failed"
-    rows = services.get_actions_newest_first(filt)
-    return render_template("actions.html", rows=rows, filter_status=filter_status)
+    client_f = (request.args.get("client") or "").strip()
+    action_type_f = (request.args.get("action_type") or "").strip()
+    rows = services.get_actions_filtered(
+        status_filter=filt,
+        client_filter=client_f,
+        action_type_filter=action_type_f,
+    )
+    clients_in_queue = services.distinct_clients_from_action_queue()
+    return render_template(
+        "actions.html",
+        rows=rows,
+        filter_status=filter_status,
+        filter_client=client_f,
+        filter_action_type=action_type_f,
+        clients_in_queue=clients_in_queue,
+    )
 
 
 @app.get("/mappings")
@@ -213,17 +255,42 @@ def clients_register():
     storage.init_csv_files_if_missing()
     if request.is_json or (request.content_type and "application/json" in request.content_type):
         body = request.get_json(silent=True) or {}
+        active_raw = body.get("is_active", True)
+        is_active = active_raw in (True, 1, "1", "true", "True", "yes", "active")
         ok, msg = services.register_client(
             str(body.get("client_account_login", "")),
             str(body.get("client_name", "")),
             str(body.get("symbol_suffix", "")),
             str(body.get("lot_multiplier", "1")),
+            is_active=is_active,
         )
         return jsonify(success=ok, message=msg), (200 if ok else 400)
 
+    is_active = request.form.get("is_active") == "1"
     ok, msg = services.register_client(
         request.form.get("client_account_login", ""),
         request.form.get("client_name", ""),
+        request.form.get("symbol_suffix", ""),
+        request.form.get("lot_multiplier", "1"),
+        is_active=is_active,
+    )
+    return redirect(url_for("page_clients", msg=msg))
+
+
+@app.post("/clients/update")
+def clients_update():
+    storage.init_csv_files_if_missing()
+    if request.is_json or (request.content_type and "application/json" in request.content_type):
+        body = request.get_json(silent=True) or {}
+        ok, msg = services.update_client_settings(
+            str(body.get("client_account_login", "")),
+            str(body.get("symbol_suffix", "")),
+            str(body.get("lot_multiplier", "1")),
+        )
+        return jsonify(success=ok, message=msg), (200 if ok else 400)
+
+    ok, msg = services.update_client_settings(
+        request.form.get("client_account_login", ""),
         request.form.get("symbol_suffix", ""),
         request.form.get("lot_multiplier", "1"),
     )

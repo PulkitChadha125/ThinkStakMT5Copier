@@ -2,31 +2,29 @@
 {% block title %}Ticket mappings — TradeTwin{% endblock %}
 {% block content %}
 <h1>Ticket mappings</h1>
-<p class="muted">Master ticket → client account → client ticket (after successful OPEN)</p>
+<p class="muted">After a successful follower OPEN, the server stores <strong>master ticket → client account → client ticket</strong> for MODIFY/CLOSE routing.</p>
 {% if not rows %}
-  <p class="muted">No mappings yet.</p>
+  <p class="muted">No mappings in <code>data/ticket_map.csv</code>.</p>
 {% else %}
-<div class="table-wrap">
+<div class="table-wrap table-sticky-wrap">
 <table class="data-table">
   <thead>
     <tr>
-      <th>Created (UTC)</th>
       <th>Master ticket</th>
       <th>Client account</th>
       <th>Client ticket</th>
       <th>Symbol</th>
-      <th>Side</th>
+      <th>Created (UTC)</th>
     </tr>
   </thead>
   <tbody>
     {% for r in rows %}
     <tr>
-      <td class="nowrap">{{ r.created_at_utc | e }}</td>
       <td class="mono"><a href="{{ url_for('page_master_ticket', master_ticket=r.master_ticket) }}">{{ r.master_ticket | e }}</a></td>
       <td class="mono">{{ r.client_account_login | e }}</td>
       <td class="mono">{{ r.client_ticket | e }}</td>
       <td>{{ r.symbol | e }}</td>
-      <td>{{ r.position_type | e }}</td>
+      <td class="nowrap">{{ r.created_at_utc | e }}</td>
     </tr>
     {% endfor %}
   </tbody>

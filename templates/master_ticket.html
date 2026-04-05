@@ -3,40 +3,125 @@
 {% block title %}Master {{ detail.master_ticket }} — TradeTwin{% endblock %}
 {% block content %}
 <h1>Master ticket <span class="ticket-tag">{{ detail.master_ticket | e }}</span></h1>
-<p class="muted breadcrumbs"><a href="{{ url_for('page_actions') }}">Actions</a> · <a href="{{ url_for('page_trades') }}">Master trades</a> · <a href="{{ url_for('dashboard') }}">Dashboard</a></p>
+<p class="muted breadcrumbs"><a href="{{ url_for('dashboard') }}">Dashboard</a> · <a href="{{ url_for('page_trades') }}">Trades</a> · <a href="{{ url_for('page_actions') }}">Actions</a> · <a href="{{ url_for('page_mappings') }}">Mappings</a></p>
 
 {% if detail.latest_master_event %}
-<section class="panel panel-highlight">
-  <h2>Latest master event</h2>
-  {% set ev = detail.latest_master_event %}
-  <dl class="kv">
-    <dt>Received (UTC)</dt><dd>{{ ev.received_at_utc | e }}</dd>
-    <dt>Action</dt><dd><span class="pill pill-type">{{ ui.trade_event_label(ev.event, ev.position_type) }}</span></dd>
-    <dt>Symbol / side</dt><dd>{{ ev.symbol | e }} · {{ ev.position_type | e }}</dd>
-    <dt>Volume</dt><dd>{{ ev.volume | e }}</dd>
-    <dt>Price</dt><dd>{{ ev.open_price | e }}</dd>
-    <dt>Master account</dt><dd>{{ ev.master_account_login | e }} — {{ ev.master_account_name | e }}</dd>
-    <dt>Server</dt><dd>{{ ev.master_server | e }}</dd>
-    <dt>Event ID</dt><dd><code>{{ ev.event_id | e }}</code></dd>
-  </dl>
-</section>
-{% else %}
-<p class="muted">No master events logged for this ticket yet.</p>
+{% set ev = detail.latest_master_event %}
+<p class="muted small">Latest master row: <strong>{{ ev.received_at_utc | e }}</strong> · {{ ui.trade_event_label(ev.event, ev.position_type) }} · {{ ev.symbol | e }} · event <code>{{ ev.event_id | e }}</code></p>
 {% endif %}
 
+{# --- Section A: Master event history (chronological) --- #}
 <section class="panel">
-  <h2>Follower accounts (broadcast &amp; placement)</h2>
-  <p class="muted small">Who received actions, whether the <strong>OPEN</strong> was placed successfully, mapped ticket, and action counts for this master ticket.</p>
-  {% if not detail.per_client %}
-    <p class="muted">No follower rows yet.</p>
+  <h2>A. Master event history</h2>
+  <p class="muted small">All OPEN / MODIFY / CLOSE rows logged for this ticket (oldest → newest).</p>
+  {% if not detail.master_events %}
+    <p class="muted">No master events for this ticket.</p>
   {% else %}
-  <div class="table-wrap">
+  <div class="table-wrap table-sticky-wrap">
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>Time (UTC)</th>
+        <th>Event</th>
+        <th>Symbol</th>
+        <th>Pos</th>
+        <th>Volume</th>
+        <th>Open</th>
+        <th>SL</th>
+        <th>TP</th>
+        <th>Event ID</th>
+        <th>Account</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for e in detail.master_events %}
+      <tr>
+        <td class="nowrap">{{ e.received_at_utc | e }}</td>
+        <td><span class="pill pill-type">{{ ui.trade_event_label(e.event, e.position_type) }}</span></td>
+        <td>{{ e.symbol | e }}</td>
+        <td>{{ e.position_type | e }}</td>
+        <td class="num">{{ e.volume | e }}</td>
+        <td class="num">{{ e.open_price | e }}</td>
+        <td class="num">{{ e.sl | e }}</td>
+        <td class="num">{{ e.tp | e }}</td>
+        <td class="mono">{{ e.event_id | e }}</td>
+        <td class="mono">{{ e.master_account_login | e }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+</section>
+
+{# --- Section B: Broadcasted actions --- #}
+<section class="panel">
+  <h2>B. Broadcasted actions</h2>
+  <p class="muted small">All queued client jobs for this master ticket (newest first).</p>
+  {% if not detail.actions %}
+    <p class="muted">No action queue rows.</p>
+  {% else %}
+  <div class="table-wrap table-sticky-wrap">
+  <table class="data-table data-table-wide">
+    <thead>
+      <tr>
+        <th>Created</th>
+        <th>Action ID</th>
+        <th>Type</th>
+        <th>Client</th>
+        <th>Status</th>
+        <th>Symbol</th>
+        <th>Vol</th>
+        <th>SL / TP</th>
+        <th>Client ticket</th>
+        <th>Sent</th>
+        <th>Confirmed</th>
+        <th>Message</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for a in detail.actions %}
+      <tr class="row-status-{{ (a.status or '')|lower }}">
+        <td class="nowrap">{{ a.created_at_utc | e }}</td>
+        <td class="mono">{{ a.action_id | e }}</td>
+        <td><span class="pill pill-type">{{ a.action_type | e }}</span></td>
+        <td class="mono">{{ a.client_account_login | e }}</td>
+        <td>
+          {% if a.status == 'SUCCESS' %}<span class="badge badge-success">SUCCESS</span>
+          {% elif a.status == 'FAILED' %}<span class="badge badge-failed">FAILED</span>
+          {% elif a.status == 'PENDING' %}<span class="badge badge-pending">PENDING</span>
+          {% else %}<span class="badge">{{ a.status | e }}</span>{% endif %}
+        </td>
+        <td>{{ a.symbol | e }}</td>
+        <td class="num">{{ a.volume | e }}</td>
+        <td class="small mono">{{ a.sl | e }} / {{ a.tp | e }}</td>
+        <td class="mono">{{ a.client_ticket | e }}</td>
+        <td class="nowrap">{{ a.sent_at_utc | e }}</td>
+        <td class="nowrap">{{ a.confirmed_at_utc | e }}</td>
+        <td class="msg">{{ a.message | e }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+</section>
+
+{# --- Section C: Per-client summary --- #}
+<section class="panel">
+  <h2>C. Client mapping summary</h2>
+  <p class="muted small">Mapped follower ticket, latest action outcome, and counts for this master ticket.</p>
+  {% if not detail.per_client %}
+    <p class="muted">No clients involved yet.</p>
+  {% else %}
+  <div class="table-wrap table-sticky-wrap">
   <table class="data-table">
     <thead>
       <tr>
         <th>Client account</th>
+        <th>Mapped client ticket</th>
         <th>Placement</th>
-        <th>Client ticket</th>
+        <th>Latest action status</th>
         <th class="num">Pending</th>
         <th class="num">Success</th>
         <th class="num">Failed</th>
@@ -47,6 +132,7 @@
       {% for p in detail.per_client %}
       <tr>
         <td class="mono">{{ p.client_account_login | e }}</td>
+        <td class="mono">{{ p.display_client_ticket | e }}</td>
         <td>
           {% if p.placement_state == 'SUCCESS' %}
             <span class="pill pill-ok">{{ p.placement_label | e }}</span>
@@ -54,22 +140,24 @@
             <span class="pill pill-warn">{{ p.placement_label | e }}</span>
           {% elif p.placement_state == 'FAILED' %}
             <span class="pill pill-bad">{{ p.placement_label | e }}</span>
-          {% elif p.placement_state == 'MAPPED' %}
-            <span class="pill pill-muted">{{ p.placement_label | e }}</span>
-          {% elif p.placement_state == 'OTHER' %}
-            <span class="pill pill-muted">{{ p.placement_label | e }}</span>
           {% else %}
             <span class="pill pill-muted">{{ p.placement_label | e }}</span>
           {% endif %}
         </td>
-        <td class="mono">{% if p.display_client_ticket != '—' %}{{ p.display_client_ticket | e }}{% else %}—{% endif %}</td>
+        <td>
+          {% if p.latest_action_status == 'SUCCESS' %}<span class="badge badge-success">{{ p.latest_action_status | e }}</span>
+          {% elif p.latest_action_status == 'FAILED' %}<span class="badge badge-failed">{{ p.latest_action_status | e }}</span>
+          {% elif p.latest_action_status == 'PENDING' %}<span class="badge badge-pending">{{ p.latest_action_status | e }}</span>
+          {% elif p.latest_action_status %}<span class="badge">{{ p.latest_action_status | e }}</span>
+          {% else %}<span class="muted">—</span>{% endif %}
+        </td>
         <td class="num">{{ p.pending_count }}</td>
         <td class="num">{{ p.success_count }}</td>
         <td class="num">{{ p.failed_count }}</td>
         <td class="small">
           {% if p.last_action_id %}
+            <span class="mono">{{ p.last_action_id | e }}</span>
             <span class="pill pill-type">{{ p.last_action_type | e }}</span>
-            <span class="pill {% if p.last_status == 'SUCCESS' %}pill-ok{% elif p.last_status == 'FAILED' %}pill-bad{% elif p.last_status == 'PENDING' %}pill-warn{% else %}pill-muted{% endif %}">{{ p.last_status | e }}</span>
             {% if p.last_message %}<div class="muted tiny">{{ p.last_message | e }}</div>{% endif %}
           {% else %}—{% endif %}
         </td>
@@ -82,80 +170,10 @@
 </section>
 
 <section class="panel">
-  <h2>All actions (this ticket)</h2>
-  {% if not detail.actions %}
-    <p class="muted">None.</p>
-  {% else %}
-  <div class="table-wrap">
-  <table class="data-table">
-    <thead>
-      <tr>
-        <th>Created (UTC)</th>
-        <th>Action</th>
-        <th>Client</th>
-        <th>Status</th>
-        <th>Client ticket</th>
-        <th>Message</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for a in detail.actions %}
-      <tr class="row-status-{{ a.status | lower }}">
-        <td class="nowrap">{{ a.created_at_utc | e }}</td>
-        <td><span class="mono">{{ a.action_id | e }}</span> · <span class="pill pill-type">{{ a.action_type | e }}</span></td>
-        <td class="mono">{{ a.client_account_login | e }}</td>
-        <td>
-          {% if a.status == 'SUCCESS' %}<span class="pill pill-ok">SUCCESS</span>
-          {% elif a.status == 'FAILED' %}<span class="pill pill-bad">FAILED</span>
-          {% elif a.status == 'PENDING' %}<span class="pill pill-warn">PENDING</span>
-          {% else %}<span class="pill pill-muted">{{ a.status | e }}</span>{% endif %}
-        </td>
-        <td class="mono">{{ a.client_ticket | e }}</td>
-        <td class="msg">{{ a.message | e }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  </div>
-  {% endif %}
-</section>
-
-<section class="panel">
-  <h2>Master event history</h2>
-  {% if not detail.master_events %}
-    <p class="muted">No rows.</p>
-  {% else %}
-  <div class="table-wrap">
-  <table class="data-table">
-    <thead>
-      <tr>
-        <th>Time (UTC)</th>
-        <th>Action</th>
-        <th>Symbol</th>
-        <th>Volume</th>
-        <th>Event ID</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for e in detail.master_events %}
-      <tr>
-        <td class="nowrap">{{ e.received_at_utc | e }}</td>
-        <td><span class="pill pill-type">{{ ui.trade_event_label(e.event, e.position_type) }}</span></td>
-        <td>{{ e.symbol | e }}</td>
-        <td>{{ e.volume | e }}</td>
-        <td class="mono">{{ e.event_id | e }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  </div>
-  {% endif %}
-</section>
-
-<section class="panel">
-  <h2>Ticket map (OPEN → follower ticket)</h2>
+  <h2>Ticket map rows</h2>
+  <p class="muted small">Stored mappings (OPEN success) for this master ticket.</p>
   {% if not detail.mappings %}
-    <p class="muted">No mapping rows yet (OPEN not confirmed with SUCCESS).</p>
+    <p class="muted">No mapping rows.</p>
   {% else %}
   <div class="table-wrap">
   <table class="data-table">

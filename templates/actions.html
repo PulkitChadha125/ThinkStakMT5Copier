@@ -2,48 +2,94 @@
 {% block title %}Action queue — TradeTwin{% endblock %}
 {% block content %}
 <h1>Action queue</h1>
-<p class="muted filters">
-  Filter:
+
+<form method="get" action="{{ url_for('page_actions') }}" class="filter-bar">
+  <label>Status
+    <select name="status" onchange="this.form.submit()">
+      <option value="all" {% if filter_status == 'all' %}selected{% endif %}>All</option>
+      <option value="pending" {% if filter_status == 'pending' %}selected{% endif %}>PENDING</option>
+      <option value="success" {% if filter_status == 'success' %}selected{% endif %}>SUCCESS</option>
+      <option value="failed" {% if filter_status == 'failed' %}selected{% endif %}>FAILED</option>
+    </select>
+  </label>
+  <label>Client
+    <select name="client">
+      <option value="">All</option>
+      {% for cl in clients_in_queue %}
+      <option value="{{ cl | e }}" {% if filter_client == cl %}selected{% endif %}>{{ cl | e }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Action type
+    <select name="action_type">
+      <option value="">All</option>
+      <option value="OPEN" {% if filter_action_type == 'OPEN' %}selected{% endif %}>OPEN</option>
+      <option value="MODIFY" {% if filter_action_type == 'MODIFY' %}selected{% endif %}>MODIFY</option>
+      <option value="CLOSE" {% if filter_action_type == 'CLOSE' %}selected{% endif %}>CLOSE</option>
+    </select>
+  </label>
+  <button type="submit" class="btn-primary">Apply</button>
+  <a href="{{ url_for('page_actions') }}" class="btn-link">Reset</a>
+</form>
+
+<p class="muted filters-inline">
+  Quick:
   <a href="{{ url_for('page_actions', status='all') }}" class="{{ 'active-filter' if filter_status == 'all' else '' }}">All</a>
   ·
-  <a href="{{ url_for('page_actions', status='pending') }}" class="{{ 'active-filter' if filter_status == 'pending' else '' }}">Pending</a>
+  <a href="{{ url_for('page_actions', status='pending', client=filter_client, action_type=filter_action_type) }}" class="{{ 'active-filter' if filter_status == 'pending' else '' }}">Pending</a>
   ·
-  <a href="{{ url_for('page_actions', status='success') }}" class="{{ 'active-filter' if filter_status == 'success' else '' }}">Success</a>
+  <a href="{{ url_for('page_actions', status='success', client=filter_client, action_type=filter_action_type) }}" class="{{ 'active-filter' if filter_status == 'success' else '' }}">Success</a>
   ·
-  <a href="{{ url_for('page_actions', status='failed') }}" class="{{ 'active-filter' if filter_status == 'failed' else '' }}">Failed</a>
+  <a href="{{ url_for('page_actions', status='failed', client=filter_client, action_type=filter_action_type) }}" class="{{ 'active-filter' if filter_status == 'failed' else '' }}">Failed</a>
 </p>
+
 {% if not rows %}
-  <p class="muted">No actions.</p>
+  <p class="muted">No actions match.</p>
 {% else %}
-<div class="table-wrap">
-<table class="data-table">
+<p class="muted small">{{ rows | length }} row(s)</p>
+<div class="table-wrap table-sticky-wrap">
+<table class="data-table data-table-wide">
   <thead>
     <tr>
+      <th>Action ID</th>
       <th>Created (UTC)</th>
-      <th>Action</th>
-      <th>Status</th>
       <th>Client</th>
       <th>Master ticket</th>
+      <th>Type</th>
       <th>Symbol</th>
+      <th>Pos</th>
+      <th>Volume</th>
+      <th>SL</th>
+      <th>TP</th>
       <th>Client ticket</th>
+      <th>Status</th>
+      <th>Sent (UTC)</th>
+      <th>Confirmed (UTC)</th>
       <th>Message</th>
     </tr>
   </thead>
   <tbody>
     {% for r in rows %}
-    <tr class="row-status-{{ r.status | lower }}">
+    <tr class="row-status-{{ (r.status or '')|lower }}">
+      <td class="mono">{{ r.action_id | e }}</td>
       <td class="nowrap">{{ r.created_at_utc | e }}</td>
-      <td><span class="mono">{{ r.action_id | e }}</span> · <span class="pill pill-type">{{ r.action_type | e }}</span></td>
-      <td>
-        {% if r.status == 'SUCCESS' %}<span class="pill pill-ok">SUCCESS</span>
-        {% elif r.status == 'FAILED' %}<span class="pill pill-bad">FAILED</span>
-        {% elif r.status == 'PENDING' %}<span class="pill pill-warn">PENDING</span>
-        {% else %}<span class="pill pill-muted">{{ r.status | e }}</span>{% endif %}
-      </td>
       <td class="mono">{{ r.client_account_login | e }}</td>
       <td class="mono"><a href="{{ url_for('page_master_ticket', master_ticket=r.master_ticket) }}">{{ r.master_ticket | e }}</a></td>
+      <td><span class="pill pill-type">{{ r.action_type | e }}</span></td>
       <td>{{ r.symbol | e }}</td>
+      <td>{{ r.position_type | e }}</td>
+      <td class="num">{{ r.volume | e }}</td>
+      <td class="num">{{ r.sl | e }}</td>
+      <td class="num">{{ r.tp | e }}</td>
       <td class="mono">{{ r.client_ticket | e }}</td>
+      <td>
+        {% if r.status == 'SUCCESS' %}<span class="badge badge-success">SUCCESS</span>
+        {% elif r.status == 'FAILED' %}<span class="badge badge-failed">FAILED</span>
+        {% elif r.status == 'PENDING' %}<span class="badge badge-pending">PENDING</span>
+        {% else %}<span class="badge">{{ r.status | e }}</span>{% endif %}
+      </td>
+      <td class="nowrap">{{ r.sent_at_utc | e }}</td>
+      <td class="nowrap">{{ r.confirmed_at_utc | e }}</td>
       <td class="msg">{{ r.message | e }}</td>
     </tr>
     {% endfor %}

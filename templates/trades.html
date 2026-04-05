@@ -3,33 +3,72 @@
 {% block title %}Master trades — TradeTwin{% endblock %}
 {% block content %}
 <h1>Master trade events</h1>
-<p class="muted">Newest first · Click ticket for follower detail</p>
+<p class="muted">Newest first · Click a ticket for full lifecycle detail</p>
+
+<form method="get" action="{{ url_for('page_trades') }}" class="filter-bar">
+  <label>Symbol <input name="symbol" value="{{ filter_symbol | e }}" placeholder="e.g. EURUSD"></label>
+  <label>Event type
+    <select name="event_type">
+      <option value="" {% if not filter_event_type %}selected{% endif %}>All</option>
+      <option value="OPEN" {% if filter_event_type == 'OPEN' %}selected{% endif %}>OPEN</option>
+      <option value="MODIFY" {% if filter_event_type == 'MODIFY' %}selected{% endif %}>MODIFY</option>
+      <option value="CLOSE" {% if filter_event_type == 'CLOSE' %}selected{% endif %}>CLOSE</option>
+    </select>
+  </label>
+  <label>Master ticket <input name="master_ticket" value="{{ filter_master_ticket | e }}" placeholder="exact"></label>
+  <label>Search <input name="q" value="{{ filter_q | e }}" placeholder="ticket, symbol, account…"></label>
+  <button type="submit" class="btn-primary">Apply</button>
+  <a href="{{ url_for('page_trades') }}" class="btn-link">Reset</a>
+</form>
+
 {% if not rows %}
-  <p class="muted">No master events in <code>data/trades_master.csv</code> yet.</p>
+  <p class="muted">No rows match (or <code>trades_master.csv</code> is empty).</p>
 {% else %}
-<div class="table-wrap">
-<table class="data-table">
+<p class="muted small">{{ rows | length }} event(s) shown</p>
+<div class="table-wrap table-sticky-wrap">
+<table class="data-table data-table-wide">
   <thead>
     <tr>
-      <th>Received (UTC)</th>
-      <th>Action</th>
-      <th>Master ticket</th>
+      <th>Event ID</th>
+      <th>Time (UTC)</th>
+      <th>Master account</th>
+      <th>Ticket</th>
+      <th>Type</th>
       <th>Symbol</th>
       <th>Pos</th>
       <th>Volume</th>
-      <th>Account</th>
+      <th>Open</th>
+      <th>SL</th>
+      <th>TP</th>
+      <th>Queue summary</th>
     </tr>
   </thead>
   <tbody>
     {% for r in rows %}
+    {% set mt = r.master_ticket %}
+    {% set s = action_summaries.get(mt, {}) %}
     <tr>
+      <td class="mono nowrap">{{ r.event_id | e }}</td>
       <td class="nowrap">{{ r.received_at_utc | e }}</td>
-      <td><span class="pill pill-type">{{ ui.trade_event_label(r.event, r.position_type) }}</span></td>
+      <td class="mono">{{ r.master_account_login | e }}</td>
       <td class="mono"><a href="{{ url_for('page_master_ticket', master_ticket=r.master_ticket) }}">{{ r.master_ticket | e }}</a></td>
+      <td><span class="pill pill-type">{{ ui.trade_event_label(r.event, r.position_type) }}</span></td>
       <td>{{ r.symbol | e }}</td>
       <td>{{ r.position_type | e }}</td>
-      <td>{{ r.volume | e }}</td>
-      <td class="mono">{{ r.master_account_login | e }}</td>
+      <td class="num">{{ r.volume | e }}</td>
+      <td class="num">{{ r.open_price | e }}</td>
+      <td class="num">{{ r.sl | e }}</td>
+      <td class="num">{{ r.tp | e }}</td>
+      <td class="small summary-cell">
+        {% if s %}
+          <span class="badge badge-pending" title="Pending actions for this ticket">P {{ s.get('PENDING', 0) }}</span>
+          <span class="badge badge-success" title="Success">S {{ s.get('SUCCESS', 0) }}</span>
+          <span class="badge badge-failed" title="Failed">F {{ s.get('FAILED', 0) }}</span>
+          {% if s.get('OTHER', 0) %}<span class="badge">? {{ s.get('OTHER', 0) }}</span>{% endif %}
+        {% else %}
+          <span class="muted">—</span>
+        {% endif %}
+      </td>
     </tr>
     {% endfor %}
   </tbody>

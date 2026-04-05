@@ -9,11 +9,13 @@
 <body>
   <nav class="nav">
     <a href="{{ url_for('dashboard') }}" class="brand">TradeTwin Copier</a>
-    <a href="{{ url_for('dashboard') }}">Dashboard</a>
-    <a href="{{ url_for('page_trades') }}">Master trades</a>
-    <a href="{{ url_for('page_actions') }}">Actions</a>
-    <a href="{{ url_for('page_mappings') }}">Mappings</a>
-    <a href="{{ url_for('page_clients') }}">Clients</a>
+    <span class="nav-links">
+      <a href="{{ url_for('dashboard') }}">Dashboard</a>
+      <a href="{{ url_for('page_clients') }}">Clients</a>
+      <a href="{{ url_for('page_trades') }}">Trades</a>
+      <a href="{{ url_for('page_actions') }}">Actions</a>
+      <a href="{{ url_for('page_mappings') }}">Mappings</a>
+    </span>
   </nav>
   <main class="main">
     {% block content %}{% endblock %}

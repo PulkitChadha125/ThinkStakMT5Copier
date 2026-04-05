@@ -1,56 +1,85 @@
 {% extends "base.html" %}
 {% block title %}Clients — TradeTwin{% endblock %}
 {% block content %}
-<h1>Registered clients</h1>
-<p class="muted">Only <strong>active</strong> clients receive OPEN broadcasts. MODIFY/CLOSE use ticket map.</p>
+<h1>Clients &amp; accounts</h1>
+<p class="muted">Only <strong>active</strong> clients receive OPEN broadcasts. MODIFY/CLOSE use the ticket map.</p>
 
-<h2>Register a client</h2>
-<form method="post" action="{{ url_for('clients_register') }}" class="form-grid">
-  <label>Account login <input name="client_account_login" required placeholder="123456"></label>
-  <label>Name <input name="client_name" placeholder="Follower 1"></label>
-  <label>Symbol suffix <input name="symbol_suffix" placeholder=".m or empty"></label>
-  <label>Lot multiplier <input name="lot_multiplier" value="1" placeholder="1"></label>
-  <button type="submit">Register</button>
+<h2 class="section-title">Add client</h2>
+<form method="post" action="{{ url_for('clients_register') }}" class="form-panel">
+  <div class="form-row">
+    <label>Account login <span class="req">*</span>
+      <input name="client_account_login" required placeholder="12345678" autocomplete="off">
+    </label>
+    <label>Display name
+      <input name="client_name" placeholder="Follower 1">
+    </label>
+  </div>
+  <div class="form-row">
+    <label>Symbol suffix
+      <input name="symbol_suffix" placeholder=".m or empty">
+    </label>
+    <label>Lot multiplier
+      <input name="lot_multiplier" value="1" placeholder="1">
+    </label>
+    <label class="checkbox-label">
+      <input type="checkbox" name="is_active" value="1" checked>
+      Active (receives signals)
+    </label>
+  </div>
+  <button type="submit" class="btn-primary">Add client</button>
 </form>
 
 {% if message %}
 <p class="flash">{{ message | e }}</p>
 {% endif %}
 
-<h2>All clients</h2>
+<h2 class="section-title">Registered accounts</h2>
 {% if not clients %}
   <p class="muted">No clients in <code>data/clients.csv</code>.</p>
 {% else %}
-<div class="table-wrap">
+<div class="table-wrap table-sticky-wrap">
 <table class="data-table">
   <thead>
     <tr>
-      <th>Login</th>
+      <th>Account login</th>
       <th>Name</th>
       <th>Active</th>
-      <th>Suffix</th>
+      <th>Symbol suffix</th>
       <th>Lot ×</th>
-      <th></th>
+      <th>Save</th>
+      <th>Toggle</th>
     </tr>
   </thead>
   <tbody>
     {% for c in clients %}
     {% set act = c.is_active|string|trim|lower %}
     <tr>
-      <td>{{ c.client_account_login | e }}</td>
+      <td class="mono">{{ c.client_account_login | e }}</td>
       <td>{{ c.client_name | e }}</td>
-      <td>{% if act == '1' or act == 'true' or act == 'yes' %}<span class="badge ok">Yes</span>{% else %}<span class="badge bad">No</span>{% endif %}</td>
-      <td>{{ c.symbol_suffix | e }}</td>
-      <td>{{ c.lot_multiplier | e }}</td>
       <td>
-        <form method="post" action="{{ url_for('clients_toggle') }}" style="display:inline">
+        {% if act == '1' or act == 'true' or act == 'yes' %}
+          <span class="badge badge-success">Yes</span>
+        {% else %}
+          <span class="badge badge-failed">No</span>
+        {% endif %}
+      </td>
+      <td colspan="3">
+        <form method="post" action="{{ url_for('clients_update') }}" class="inline-form-row">
+          <input type="hidden" name="client_account_login" value="{{ c.client_account_login | e }}">
+          <input name="symbol_suffix" value="{{ c.symbol_suffix | e }}" class="input-sm" aria-label="Symbol suffix">
+          <input name="lot_multiplier" value="{{ c.lot_multiplier | e }}" class="input-sm" aria-label="Lot multiplier">
+          <button type="submit" class="btn-sm btn-primary">Save changes</button>
+        </form>
+      </td>
+      <td>
+        <form method="post" action="{{ url_for('clients_toggle') }}" class="form-inline">
           <input type="hidden" name="client_account_login" value="{{ c.client_account_login | e }}">
           {% if act == '1' or act == 'true' or act == 'yes' %}
           <input type="hidden" name="is_active" value="0">
           <button type="submit" class="btn-sm">Deactivate</button>
           {% else %}
           <input type="hidden" name="is_active" value="1">
-          <button type="submit" class="btn-sm btn-primary">Activate</button>
+          <button type="submit" class="btn-sm btn-secondary">Activate</button>
           {% endif %}
         </form>
       </td>
@@ -59,5 +88,6 @@
   </tbody>
 </table>
 </div>
+<p class="muted small">Edit suffix and lot in the row, then <strong>Save changes</strong>. <strong>Activate</strong> / <strong>Deactivate</strong> only toggles the active flag.</p>
 {% endif %}
 {% endblock %}

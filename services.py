@@ -778,12 +778,11 @@ def action_summary_by_master_ticket() -> Dict[str, Dict[str, int]]:
         if not mt:
             continue
         st = (r.get("status") or "").strip().upper()
-        bucket = out.setdefault(mt, {"PENDING": 0, "SUCCESS": 0, "FAILED": 0})
-        if st in bucket:
+        bucket = out.setdefault(mt, {"PENDING": 0, "SUCCESS": 0, "FAILED": 0, "OTHER": 0})
+        if st in ("PENDING", "SUCCESS", "FAILED"):
             bucket[st] += 1
         else:
-            bucket.setdefault("OTHER", 0)
-            bucket["OTHER"] = bucket.get("OTHER", 0) + 1
+            bucket["OTHER"] += 1
     return out
 
 
@@ -866,6 +865,7 @@ def _rollup_client_for_master_ticket(
                 "last_action_id": "",
                 "last_action_type": "",
                 "last_status": "",
+                "latest_action_status": "",
                 "last_message": "",
             }
         return {
@@ -882,6 +882,7 @@ def _rollup_client_for_master_ticket(
             "last_action_id": "",
             "last_action_type": "",
             "last_status": "",
+            "latest_action_status": "",
             "last_message": "",
         }
 
@@ -919,6 +920,7 @@ def _rollup_client_for_master_ticket(
 
     last = sorted(mine, key=lambda x: x.get("created_at_utc", ""))[-1] if mine else None
 
+    last_st = last.get("status", "") if last else ""
     return {
         "client_account_login": client_login,
         "broadcasted": len(mine) > 0,
@@ -932,7 +934,8 @@ def _rollup_client_for_master_ticket(
         "failed_count": fail_n,
         "last_action_id": last.get("action_id", "") if last else "",
         "last_action_type": last.get("action_type", "") if last else "",
-        "last_status": last.get("status", "") if last else "",
+        "last_status": last_st,
+        "latest_action_status": last_st,
         "last_message": (last.get("message", "")[:120] if last else ""),
     }
 
