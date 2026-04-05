@@ -1,6 +1,34 @@
 # TradeTwin — MT5 trade copier backend (v1, CSV)
 
-Flask service for a **master → followers** trade copier: the **master EA** sends events over HTTP, the server **broadcasts** work to registered **client accounts** via CSV files, and **follower EAs** **poll** for jobs and **confirm** results. No WebSockets, no database — only the **csv** module and plain HTTP.
+## What this project does
+
+**TradeTwin** is the **middle layer** between a **master** MetaTrader 5 account and one or more **follower** MT5 accounts. This repository is **only the Python server** — not the Expert Advisors. You (or your team) run **two kinds of EAs** in MT5:
+
+1. **Master-mode EA** — when the master opens, modifies, or closes a trade, it sends a JSON payload to this server with **`POST /trade-event`**.
+2. **Client-mode EA** — each follower account periodically calls **`GET /client-actions/<its_account_login>`**. If work is waiting, the EA executes the same kind of action on the follower account, then reports **`POST /client-actions/confirm`** (**SUCCESS** or **FAILED** + follower ticket).
+
+The server:
+
+- **Records** every master message in CSV files under **`data/`**.
+- **Fans out** work: one **OPEN** becomes one queued job per **active** registered follower; **MODIFY** / **CLOSE** use a **ticket map** (master ticket ↔ follower ticket) built after a successful **OPEN**.
+- **Serves a small website** (dashboard, tables, per–master-ticket detail) so you can see broadcasts, pending/success/failed jobs, and mappings without opening Excel.
+
+**Stack:** [Flask](https://flask.palletsprojects.com/), **no database**, **no WebSockets**, **no Redis** — persistence is **CSV** only (good for v1 and local demos). **Authentication is not implemented**; run on **localhost** or a trusted LAN.
+
+**What this repo does *not* include:** MQL5 source for master/client EAs, live risk engine, or placement of orders on the server (all execution stays inside MT5 on each machine).
+
+### End-to-end flow (one line per step)
+
+```
+Master trade happens in MT5
+    → Master EA POST /trade-event
+    → Server appends trades_master.csv + creates rows in action_queue.csv (PENDING)
+    → Follower EA GET /client-actions/<login>  (oldest job; sent_at_utc set once)
+    → Follower EA opens/modifies/closes in MT5
+    → Follower EA POST /client-actions/confirm
+    → Server sets SUCCESS/FAILED, writes ticket_map on OPEN success, logs to action_log.csv
+    → You refresh /dashboard or /trades to see state
+```
 
 ## What you get
 
@@ -14,6 +42,8 @@ Flask service for a **master → followers** trade copier: the **master EA** sen
 | **Dashboard** | Metrics: total broadcasts, successful/failed placements, open mapped trades, clients, pending queue depth. |
 | **Master ticket page** | Per-ticket view: latest master event, follower table (placement outcome, client ticket, pending/success/fail counts), full action list, history, map. |
 | **UI** | Dark theme, readable **data tables**, status **pills**, responsive **table** scrolling. |
+| **Master trades display** | **Action** column uses friendly labels (**Buy** / **Sell**, **Buy close** / **Sell close**, **Buy modify** / **Sell modify**) from `OPEN`/`CLOSE`/`MODIFY` + `position_type`; stored CSV values stay standard. |
+| **Clear data** | Dashboard **Delete all logs** → **`POST /data/clear-logs`** resets log CSVs; **`clients.csv` is kept**. |
 
 ## Project layout
 
@@ -23,7 +53,7 @@ TradeTwinCopierMT5/
   models.py           # CSV column names + helpers
   storage.py          # CSV I/O, IDs, threading lock
   services.py         # Copier rules, dedupe, stats, detail builders
-  templates/          # Jinja HTML (dashboard, trades, actions, mappings, clients, master_ticket)
+  templates/          # Jinja: base, dashboard, trades, actions, mappings, clients, master_ticket, _macros.html
   static/style.css
   data/               # Live CSVs (auto-created on first run)
   sample_data/        # Ready-made CSVs — copy into data/ for testing
@@ -43,6 +73,10 @@ python app.py
 
 - **Dashboard:** [http://127.0.0.1:8000/dashboard](http://127.0.0.1:8000/dashboard) — `/` redirects here  
 - **Health:** `GET /health` → `{ "success": true, "message": "server is running" }`
+
+**Default bind:** `0.0.0.0:8000` (reachable from other PCs on the LAN if the firewall allows it). **`debug=True`** in `app.py` is for **local development** (auto-reload); turn it off or use a production WSGI server before exposing the app publicly.
+
+**Terminal logging:** Each HTTP request is logged (method, path, client IP). Master payloads are logged in a readable block (missing optional fields are warned but still accepted).
 
 ## Sample data (realistic test set)
 
@@ -141,7 +175,7 @@ Invalid JSON → **400** with `{ "success": false, "message": "..." }`.
 | URL | What you see |
 |-----|----------------|
 | `/dashboard` | Metric cards (copier activity + accounts). |
-| `/trades` | Master events, newest first; **Action** column shows human labels (**Buy** / **Sell** for opens, **Buy close** / **Sell close** for closes) from `position_type`; CSV still stores `OPEN` / `CLOSE`. |
+| `/trades` | Master events, newest first; **Action** column shows human labels (**Buy** / **Sell**, **Buy close** / **Sell close**, **Buy modify** / **Sell modify**) from `position_type`; CSV still stores `OPEN` / `CLOSE` / `MODIFY`. |
 | `/actions?status=pending` | Queue with filters: all, pending, success, failed. |
 | `/mappings` | Master ↔ follower ticket map. |
 | `/clients` | Register / toggle followers. |

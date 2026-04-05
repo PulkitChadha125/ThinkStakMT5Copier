@@ -35,6 +35,9 @@ CLIENTS_FIELDS: List[str] = [
 ]
 
 # --- action_queue.csv ---
+# Core columns per spec: action_id, master_ticket, client_account_login, action_type,
+# symbol, position_type, volume, sl, tp, open_price, client_ticket, status,
+# sent_at_utc, confirmed_at_utc. Extra: created_at_utc, master_event, magic, comment, message.
 ACTION_QUEUE_FIELDS: List[str] = [
     "action_id",
     "created_at_utc",

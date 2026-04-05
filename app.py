@@ -253,7 +253,7 @@ def client_actions_poll(client_account_login: str):
     storage.init_csv_files_if_missing()
     row = services.poll_next_action_for_client(client_account_login)
     if not row:
-        return jsonify(success=True, action=None, message="no pending action")
+        return jsonify(success=True, action=None)
     return jsonify(success=True, action=services.action_to_poll_json(row))
 
 

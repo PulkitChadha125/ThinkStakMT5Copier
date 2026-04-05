@@ -61,11 +61,21 @@ def get_active_clients() -> List[Dict[str, str]]:
     return [r for r in get_all_clients() if _truthy_active(r.get("is_active", ""))]
 
 
+def is_follower_active(client_account_login: str) -> bool:
+    """True if client exists in clients.csv and is_active."""
+    login = str(client_account_login).strip()
+    for r in get_all_clients():
+        if r["client_account_login"] == login:
+            return _truthy_active(r.get("is_active", ""))
+    return False
+
+
 def register_client(
     client_account_login: str,
     client_name: str,
     symbol_suffix: str = "",
     lot_multiplier: str = "1",
+    is_active: bool = True,
 ) -> Tuple[bool, str]:
     def _run() -> Tuple[bool, str]:
         login = str(client_account_login).strip()
@@ -82,13 +92,45 @@ def register_client(
         row = {
             "client_account_login": login,
             "client_name": name,
-            "is_active": "1",
+            "is_active": "1" if is_active else "0",
             "symbol_suffix": symbol_suffix or "",
             "lot_multiplier": str(lot_multiplier or "1"),
         }
         storage.append_csv_row(storage.CLIENTS_CSV, CLIENTS_FIELDS, row)
-        logger.info("Client registered | login=%s name=%s", login, name)
+        logger.info("Client registered | login=%s name=%s active=%s", login, name, row["is_active"])
         return True, "registered"
+
+    return storage.with_csv_lock(_run)
+
+
+def update_client_settings(
+    client_account_login: str,
+    symbol_suffix: str,
+    lot_multiplier: str,
+) -> Tuple[bool, str]:
+    """Update symbol_suffix and lot_multiplier for a registered client."""
+
+    def _run() -> Tuple[bool, str]:
+        login = str(client_account_login).strip()
+        if not login:
+            return False, "client_account_login is required"
+        try:
+            float((lot_multiplier or "1").strip() or "1")
+        except ValueError:
+            return False, "lot_multiplier must be a number"
+        rows = get_all_clients()
+        found = False
+        for r in rows:
+            if r["client_account_login"] == login:
+                r["symbol_suffix"] = (symbol_suffix or "").strip()
+                r["lot_multiplier"] = str((lot_multiplier or "1").strip() or "1")
+                found = True
+                break
+        if not found:
+            return False, "client not found"
+        storage.write_csv_all_rows(storage.CLIENTS_CSV, CLIENTS_FIELDS, rows)
+        logger.info("Client settings updated | login=%s suffix=%s lot×=%s", login, symbol_suffix, lot_multiplier)
+        return True, "updated"
 
     return storage.with_csv_lock(_run)
 
@@ -141,61 +183,56 @@ def client_has_open_pending_or_success(master_ticket: str, client_account_login:
     return False
 
 
-def _action_body_signature(
-    symbol: str,
-    volume: str,
-    open_price: Any,
-    sl: Any,
-    tp: Any,
-    position_type: Any,
-) -> str:
-    """Normalize fields so two pending MODIFY/CLOSE rows can be compared."""
-    return "|".join(
-        str(x).strip()
-        for x in (
-            symbol or "",
-            volume or "",
-            "" if open_price is None else str(open_price),
-            "" if sl is None else str(sl),
-            "" if tp is None else str(tp),
-            "" if position_type is None else str(position_type),
-        )
-    )
-
-
-def pending_identical_modify_or_close_exists(
+def pending_modify_duplicate_sl_tp(
     master_ticket: str,
     client_account_login: str,
-    action_type: str,
     client_ticket: str,
-    signature: str,
+    sl: Any,
+    tp: Any,
 ) -> bool:
     """
-    If a PENDING row already exists with same master/client/type/mapped ticket and same
-    price/volume/symbol signature, skip creating another (stops MODIFY/CLOSE spam).
+    MODIFY duplicate: same master + client + mapped client_ticket + SL + TP already PENDING.
     """
     mt = str(master_ticket).strip()
     cl = str(client_account_login).strip()
-    at = action_type.strip().upper()
     ctk = str(client_ticket).strip()
+    sl_n = str(sl if sl is not None else "").strip()
+    tp_n = str(tp if tp is not None else "").strip()
     for r in storage.read_csv_safe(storage.ACTION_QUEUE_CSV, ACTION_QUEUE_FIELDS):
         if r["status"] != STATUS_PENDING:
             continue
         if r["master_ticket"] != mt or r["client_account_login"] != cl:
             continue
-        if r["action_type"].strip().upper() != at:
+        if r["action_type"].strip().upper() != "MODIFY":
             continue
         if (r.get("client_ticket") or "").strip() != ctk:
             continue
-        sig = _action_body_signature(
-            r.get("symbol", ""),
-            r.get("volume", ""),
-            r.get("open_price", ""),
-            r.get("sl", ""),
-            r.get("tp", ""),
-            r.get("position_type", ""),
-        )
-        if sig == signature:
+        if (r.get("sl") or "").strip() == sl_n and (r.get("tp") or "").strip() == tp_n:
+            return True
+    return False
+
+
+def close_broadcast_blocked_for_mapping(
+    master_ticket: str,
+    client_account_login: str,
+    client_ticket: str,
+) -> bool:
+    """
+    Only one CLOSE per mapping: block if PENDING CLOSE or SUCCESS CLOSE already exists
+    for this master_ticket + client + client_ticket. Allow new CLOSE after FAILED.
+    """
+    mt = str(master_ticket).strip()
+    cl = str(client_account_login).strip()
+    ctk = str(client_ticket).strip()
+    for r in storage.read_csv_safe(storage.ACTION_QUEUE_CSV, ACTION_QUEUE_FIELDS):
+        if r["master_ticket"] != mt or r["client_account_login"] != cl:
+            continue
+        if r["action_type"].strip().upper() != "CLOSE":
+            continue
+        if (r.get("client_ticket") or "").strip() != ctk:
+            continue
+        st = r["status"].strip().upper()
+        if st == STATUS_PENDING or st == STATUS_SUCCESS:
             return True
     return False
 
@@ -299,6 +336,14 @@ def create_open_broadcast(master_payload: Dict[str, Any]) -> List[str]:
             client_ticket="",
         )
         ids.append(aid)
+        logger.info(
+            "OPEN queued | id=%s master_ticket=%s client=%s symbol=%s volume=%s",
+            aid,
+            mt,
+            cl,
+            sym,
+            vol,
+        )
     return ids
 
 
@@ -306,53 +351,83 @@ def create_modify_or_close_actions(
     master_payload: Dict[str, Any],
     action_type: str,
 ) -> List[str]:
-    """MODIFY or CLOSE for each mapped client ticket."""
+    """
+    MODIFY or CLOSE for each ticket_map row for this master_ticket.
+    Only active registered followers receive jobs. MODIFY dedupes on SL+TP+client_ticket PENDING.
+    CLOSE allows at most one PENDING or one SUCCESS per mapping (retry after FAILED).
+    """
     mt = str(master_payload.get("ticket", "")).strip()
+    at = action_type.strip().upper()
+    if at not in ("MODIFY", "CLOSE"):
+        logger.warning("create_modify_or_close_actions | invalid action_type=%r", action_type)
+        return []
     mappings = get_ticket_mappings_for_master_ticket(mt)
     if not mappings:
-        logger.warning("No ticket mappings for master_ticket=%s | action=%s", mt, action_type)
+        logger.warning("Broadcast skipped | no ticket_map rows | master_ticket=%s action=%s", mt, at)
         return []
     ids: List[str] = []
     clients = {r["client_account_login"]: r for r in get_all_clients()}
     for m in mappings:
         cl = m["client_account_login"]
         ctk = m["client_ticket"]
-        client_row = clients.get(cl, {})
-        sym = _client_symbol(str(master_payload.get("symbol", m.get("symbol", ""))), client_row)
-        vol = _client_volume(master_payload.get("volume"), client_row)
-        pos = master_payload.get("position_type", m.get("position_type", ""))
-        sig = _action_body_signature(
-            sym,
-            vol,
-            master_payload.get("open_price"),
-            master_payload.get("sl"),
-            master_payload.get("tp"),
-            pos,
-        )
-        if pending_identical_modify_or_close_exists(mt, cl, action_type, ctk, sig):
+        if not is_follower_active(cl):
             logger.info(
-                "Skip duplicate pending %s | master=%s client=%s (identical params)",
-                action_type,
+                "Broadcast skip | MODIFY/CLOSE not sent to inactive/missing client | master=%s client=%s",
                 mt,
                 cl,
             )
             continue
+
+        client_row = clients.get(cl, {})
+        sym = _client_symbol(str(master_payload.get("symbol", m.get("symbol", ""))), client_row)
+        vol = _client_volume(master_payload.get("volume"), client_row)
+        pos = master_payload.get("position_type", m.get("position_type", ""))
+        sl_v = master_payload.get("sl")
+        tp_v = master_payload.get("tp")
+
+        if at == "MODIFY":
+            if pending_modify_duplicate_sl_tp(mt, cl, ctk, sl_v, tp_v):
+                logger.info(
+                    "Skip duplicate MODIFY | master=%s client=%s ticket=%s (same SL/TP already PENDING)",
+                    mt,
+                    cl,
+                    ctk,
+                )
+                continue
+        elif at == "CLOSE":
+            if close_broadcast_blocked_for_mapping(mt, cl, ctk):
+                logger.info(
+                    "Skip CLOSE | master=%s client=%s client_ticket=%s (PENDING or SUCCESS CLOSE exists)",
+                    mt,
+                    cl,
+                    ctk,
+                )
+                continue
+
         aid = _append_action_row(
             master_ticket=mt,
-            master_event=action_type,
+            master_event=at,
             client_login=cl,
-            action_type=action_type,
+            action_type=at,
             symbol=sym,
             position_type=pos,
             volume=vol,
             open_price=master_payload.get("open_price"),
-            sl=master_payload.get("sl"),
-            tp=master_payload.get("tp"),
+            sl=sl_v,
+            tp=tp_v,
             magic=master_payload.get("magic"),
             comment=master_payload.get("comment"),
             client_ticket=ctk,
         )
         ids.append(aid)
+        logger.info(
+            "Action queued | id=%s type=%s master_ticket=%s client=%s client_ticket=%s",
+            aid,
+            at,
+            mt,
+            cl,
+            ctk,
+        )
     return ids
 
 
@@ -409,6 +484,15 @@ def process_master_trade_event(data: Dict[str, Any]) -> Dict[str, Any]:
                 data.get("event"),
             )
 
+        n = len(summary["actions_created"])
+        logger.info(
+            "Broadcast engine | event_id=%s normalized=%s actions_queued=%s ids=%s",
+            event_id,
+            ev or "(none)",
+            n,
+            summary["actions_created"] if n <= 20 else f"{n} ids",
+        )
+
         return summary
 
     return storage.with_csv_lock(_run)
@@ -436,6 +520,18 @@ def poll_next_action_for_client(client_account_login: str) -> Optional[Dict[str,
         row = get_oldest_pending_action_for_client(client_account_login)
         if row:
             storage.update_action_sent_at(row["action_id"], row["client_account_login"])
+            logger.info(
+                "Client poll | account=%s delivered action_id=%s type=%s master_ticket=%s",
+                str(client_account_login).strip(),
+                row.get("action_id"),
+                row.get("action_type"),
+                row.get("master_ticket"),
+            )
+        else:
+            logger.debug(
+                "Client poll | account=%s no pending action",
+                str(client_account_login).strip(),
+            )
         return row
 
     return storage.with_csv_lock(_run)
@@ -521,24 +617,52 @@ def confirm_client_action(payload: Dict[str, Any]) -> Tuple[bool, str]:
         action_type = target["action_type"].strip().upper()
         master_ticket = target["master_ticket"].strip()
 
+        existing_ctk = (target.get("client_ticket") or "").strip()
+        if status == "SUCCESS":
+            ctk_for_row = client_ticket if client_ticket and client_ticket != "0" else existing_ctk
+        else:
+            ctk_for_row = existing_ctk
+
         storage.update_action_status(
             action_id,
             login,
             status=status,
-            client_ticket=client_ticket if status == "SUCCESS" else target.get("client_ticket", ""),
+            client_ticket=ctk_for_row,
             message=msg,
             set_confirmed_now=True,
         )
 
         # On OPEN success, persist mapping (one row per master+client)
-        if action_type == "OPEN" and status == STATUS_SUCCESS and client_ticket and client_ticket != "0":
+        map_ctk = client_ticket if client_ticket and client_ticket != "0" else existing_ctk
+        if action_type == "OPEN" and status == STATUS_SUCCESS and map_ctk and map_ctk != "0":
             sym = target.get("symbol", "")
             pos = target.get("position_type", "")
             if not storage.ticket_map_exists(master_ticket, login):
-                storage.append_ticket_map_row(master_ticket, login, client_ticket, sym, pos)
+                storage.append_ticket_map_row(master_ticket, login, map_ctk, sym, pos)
+                logger.info(
+                    "Ticket map created | master_ticket=%s client_account=%s client_ticket=%s symbol=%s",
+                    master_ticket,
+                    login,
+                    map_ctk,
+                    sym,
+                )
+            else:
+                logger.info(
+                    "Ticket map unchanged (already exists) | master_ticket=%s client_account=%s",
+                    master_ticket,
+                    login,
+                )
 
         storage.append_action_log(action_id, login, status, msg)
-        logger.info("Action confirmed | id=%s client=%s status=%s", action_id, login, status)
+        logger.info(
+            "Client confirm | action_id=%s type=%s client=%s status=%s master_ticket=%s message=%r",
+            action_id,
+            action_type,
+            login,
+            status,
+            master_ticket,
+            (msg[:200] if msg else ""),
+        )
         return True, "action confirmation stored"
 
     return storage.with_csv_lock(_run)
@@ -577,6 +701,7 @@ def dashboard_stats() -> Dict[str, int]:
     pend = sum(1 for a in actions if a["status"] == STATUS_PENDING)
     ok = sum(1 for a in actions if a["status"] == STATUS_SUCCESS)
     fail = sum(1 for a in actions if a["status"] == STATUS_FAILED)
+    maps = storage.read_csv_safe(storage.TICKET_MAP_CSV, TICKET_MAP_FIELDS)
     return {
         "total_clients": len(clients),
         "active_clients": active,
@@ -588,6 +713,7 @@ def dashboard_stats() -> Dict[str, int]:
         "total_placements_success": ok,
         "total_placements_failed": fail,
         "open_mapped_trades": count_open_mapped_trades(),
+        "total_mapped_trades": len(maps),
     }
 
 
@@ -597,13 +723,115 @@ def get_master_events_newest_first() -> List[Dict[str, str]]:
     return rows
 
 
-def get_actions_newest_first(status_filter: Optional[str] = None) -> List[Dict[str, str]]:
+def filter_master_events_for_ui(
+    rows: List[Dict[str, str]],
+    *,
+    symbol: str = "",
+    event_type: str = "",
+    master_ticket: str = "",
+    search: str = "",
+) -> List[Dict[str, str]]:
+    """
+    Filter master trade rows (already sorted newest-first). Case-insensitive contains on text fields.
+    event_type: OPEN / MODIFY / CLOSE (normalized via normalize_master_event on stored event text).
+    """
+    sym_f = (symbol or "").strip().lower()
+    ev_f = (event_type or "").strip().upper()
+    mt_f = (master_ticket or "").strip()
+    q = (search or "").strip().lower()
+
+    def matches(r: Dict[str, str]) -> bool:
+        if sym_f and sym_f not in (r.get("symbol") or "").lower():
+            return False
+        if ev_f:
+            if normalize_master_event(r.get("event")) != ev_f:
+                return False
+        if mt_f and (r.get("master_ticket") or "").strip() != mt_f:
+            return False
+        if q:
+            hay = " ".join(
+                str(r.get(k) or "")
+                for k in (
+                    "event_id",
+                    "event",
+                    "master_ticket",
+                    "symbol",
+                    "position_type",
+                    "master_account_login",
+                    "master_account_name",
+                    "volume",
+                    "comment",
+                )
+            ).lower()
+            if q not in hay:
+                return False
+        return True
+
+    return [r for r in rows if matches(r)]
+
+
+def action_summary_by_master_ticket() -> Dict[str, Dict[str, int]]:
+    """Per master_ticket: counts of PENDING / SUCCESS / FAILED in action queue."""
+    out: Dict[str, Dict[str, int]] = {}
+    for r in storage.read_csv_safe(storage.ACTION_QUEUE_CSV, ACTION_QUEUE_FIELDS):
+        mt = (r.get("master_ticket") or "").strip()
+        if not mt:
+            continue
+        st = (r.get("status") or "").strip().upper()
+        bucket = out.setdefault(mt, {"PENDING": 0, "SUCCESS": 0, "FAILED": 0})
+        if st in bucket:
+            bucket[st] += 1
+        else:
+            bucket.setdefault("OTHER", 0)
+            bucket["OTHER"] = bucket.get("OTHER", 0) + 1
+    return out
+
+
+def get_recent_master_events(limit: int = 10) -> List[Dict[str, str]]:
+    rows = get_master_events_newest_first()
+    return rows[: max(0, limit)]
+
+
+def get_recent_actions(limit: int = 10) -> List[Dict[str, str]]:
     rows = storage.read_csv_safe(storage.ACTION_QUEUE_CSV, ACTION_QUEUE_FIELDS)
     rows.sort(key=lambda r: r.get("created_at_utc", ""), reverse=True)
-    if status_filter and status_filter.upper() != "ALL":
+    return rows[: max(0, limit)]
+
+
+def distinct_clients_from_action_queue() -> List[str]:
+    seen: Set[str] = set()
+    out: List[str] = []
+    for r in storage.read_csv_safe(storage.ACTION_QUEUE_CSV, ACTION_QUEUE_FIELDS):
+        cl = (r.get("client_account_login") or "").strip()
+        if cl and cl not in seen:
+            seen.add(cl)
+            out.append(cl)
+    out.sort()
+    return out
+
+
+def get_actions_filtered(
+    *,
+    status_filter: Optional[str] = None,
+    client_filter: str = "",
+    action_type_filter: str = "",
+) -> List[Dict[str, str]]:
+    rows = storage.read_csv_safe(storage.ACTION_QUEUE_CSV, ACTION_QUEUE_FIELDS)
+    rows.sort(key=lambda r: r.get("created_at_utc", ""), reverse=True)
+    cf = (client_filter or "").strip()
+    atf = (action_type_filter or "").strip().upper()
+    if status_filter and status_filter.upper() not in ("", "ALL"):
         f = status_filter.upper()
-        rows = [r for r in rows if r["status"].upper() == f]
+        rows = [r for r in rows if (r.get("status") or "").strip().upper() == f]
+    if cf:
+        rows = [r for r in rows if (r.get("client_account_login") or "").strip() == cf]
+    if atf:
+        rows = [r for r in rows if (r.get("action_type") or "").strip().upper() == atf]
     return rows
+
+
+def get_actions_newest_first(status_filter: Optional[str] = None) -> List[Dict[str, str]]:
+    return get_actions_filtered(status_filter=status_filter)
 
 
 def get_ticket_mappings_newest_first() -> List[Dict[str, str]]:
@@ -736,11 +964,13 @@ def build_master_ticket_detail(master_ticket: str) -> Dict[str, Any]:
     ]
 
     latest_master = master_rows[0] if master_rows else None
+    master_chrono = sorted(master_rows, key=lambda r: r.get("received_at_utc", ""))
 
     return {
         "master_ticket": mt,
         "latest_master_event": latest_master,
-        "master_events": master_rows,
+        "master_events": master_chrono,
+        "master_events_newest_first": master_rows,
         "actions": actions,
         "mappings": mappings,
         "per_client": per_client,
